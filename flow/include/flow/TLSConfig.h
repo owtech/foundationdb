@@ -103,6 +103,11 @@ public:
 	// If no environment setting exists, return an empty string
 	std::string getPassword() const;
 
+	// Return the explicitly set minimum TLS protocol version.
+	// If no version was set, return the FDB_TLS_MIN_VERSION environment setting.
+	// If no environment setting exists, return an empty string.
+	std::string getMinVersion() const;
+
 	bool getDisablePlainTextConnection() const;
 
 	TLSEndpointType getEndpointType() const { return endpointType; }
@@ -117,6 +122,7 @@ private:
 
 	std::string tlsCertBytes, tlsKeyBytes, tlsCABytes;
 	std::string tlsPassword;
+	std::string tlsMinVersion;
 	std::vector<std::string> tlsVerifyPeers;
 	bool tlsDisablePlainTextConnection;
 	TLSEndpointType endpointType = TLSEndpointType::UNSET;
@@ -134,7 +140,8 @@ public:
 		OPT_TLS_VERIFY_PEERS,
 		OPT_TLS_CA_FILE,
 		OPT_TLS_PASSWORD,
-		OPT_TLS_DISABLE_PLAINTEXT_CONNECTION
+		OPT_TLS_DISABLE_PLAINTEXT_CONNECTION,
+		OPT_TLS_MIN_VERSION
 	};
 
 	TLSConfig() = default;
@@ -176,6 +183,14 @@ public:
 
 	void setPassword(const std::string& password);
 
+	// Set the minimum TLS protocol version to accept (e.g. "TLSv1.2"). An empty string
+	// falls back to FDB_TLS_MIN_VERSION and then to the OpenSSL system configuration.
+	void setMinVersion(const std::string& version) { tlsMinVersion = version; }
+
+	// Return the explicitly configured minimum TLS protocol version, or an empty
+	// string if none was configured.
+	const std::string& getMinVersion() const { return tlsMinVersion; }
+
 	static bool encodePassword(const std::string& plainPassword, std::string& encoded);
 
 	void clearVerifyPeers() { tlsVerifyPeers.clear(); }
@@ -212,6 +227,7 @@ private:
 	std::string tlsCertPath, tlsKeyPath, tlsCAPath;
 	std::string tlsCertBytes, tlsKeyBytes, tlsCABytes;
 	std::string tlsPassword;
+	std::string tlsMinVersion;
 	bool tlsDisablePlainTextConnection = false;
 	std::vector<std::string> tlsVerifyPeers;
 	TLSEndpointType endpointType = TLSEndpointType::UNSET;
@@ -219,6 +235,9 @@ private:
 
 class TLSPolicy;
 
+// Configure an OpenSSL context from a loaded TLS config, including the effective
+// minimum protocol version, which is the strictest of the configured version, the
+// OpenSSL system policy and the TLS 1.0 floor.
 void ConfigureSSLContext(const LoadedTLSConfig& loaded, boost::asio::ssl::context& context);
 
 // Set up SSL for stream object based on policy.
@@ -272,6 +291,7 @@ public:
 #define TLS_VERIFY_PEERS_FLAG "--tls-verify-peers"
 #define TLS_CA_FILE_FLAG "--tls-ca-file"
 #define TLS_PASSWORD_FLAG "--tls-password"
+#define TLS_MIN_VERSION_FLAG "--tls-min-version"
 #define TLS_DISABLE_PLAINTEXT_CONNECTION_FLAG "--tls-disable-plaintext-connection"
 
 #define TLS_OPTION_FLAGS                                                                                               \
@@ -280,6 +300,7 @@ public:
 	    { TLSConfig::OPT_TLS_KEY, TLS_KEY_FILE_FLAG, SO_REQ_SEP },                                                     \
 	    { TLSConfig::OPT_TLS_VERIFY_PEERS, TLS_VERIFY_PEERS_FLAG, SO_REQ_SEP },                                        \
 	    { TLSConfig::OPT_TLS_PASSWORD, TLS_PASSWORD_FLAG, SO_REQ_SEP },                                                \
+	    { TLSConfig::OPT_TLS_MIN_VERSION, TLS_MIN_VERSION_FLAG, SO_REQ_SEP },                                          \
 	    { TLSConfig::OPT_TLS_CA_FILE, TLS_CA_FILE_FLAG, SO_REQ_SEP }, {                                                \
 		TLSConfig::OPT_TLS_DISABLE_PLAINTEXT_CONNECTION, TLS_DISABLE_PLAINTEXT_CONNECTION_FLAG, SO_NONE                \
 	}
@@ -300,5 +321,11 @@ public:
 	"                 and format of CONSTRAINTS are plugin-specific.\n"                                                \
 	"  " TLS_DISABLE_PLAINTEXT_CONNECTION_FLAG "\n"                                                                    \
 	"                 Disable non-TLS connections. All plaintext connection attempts will timeout.\n"
+
+#define TLS_MIN_VERSION_HELP                                                                                           \
+	"  " TLS_MIN_VERSION_FLAG " VERSION\n"                                                                             \
+	"                 The minimum TLS protocol version to accept. Valid values\n"                                      \
+	"                 are TLSv1, TLSv1.1, TLSv1.2 and TLSv1.3. If unset, the OpenSSL\n"                                \
+	"                 system configuration is used.\n"
 
 #endif

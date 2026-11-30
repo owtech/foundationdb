@@ -47,6 +47,7 @@ TLSPolicy::~TLSPolicy() {}
 #include <openssl/bio.h>
 #include <openssl/err.h>
 #include <openssl/pem.h>
+#include <openssl/ssl.h>
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
 #include <openssl/x509_vfy.h>
@@ -58,6 +59,7 @@ TLSPolicy::~TLSPolicy() {}
 #include "flow/FastRef.h"
 #include "flow/Trace.h"
 #include "flow/genericactors.h"
+#include "flow/UnitTest.h"
 
 std::vector<std::string> LoadedTLSConfig::getVerifyPeers() const {
 	if (!tlsVerifyPeers.empty()) {
@@ -84,6 +86,16 @@ std::string LoadedTLSConfig::getPassword() const {
 	std::string envPassword;
 	platform::getEnvironmentVar("FDB_TLS_PASSWORD", envPassword);
 	return envPassword;
+}
+
+std::string LoadedTLSConfig::getMinVersion() const {
+	if (!tlsMinVersion.empty()) {
+		return tlsMinVersion;
+	}
+
+	std::string envMinVersion;
+	platform::getEnvironmentVar("FDB_TLS_MIN_VERSION", envMinVersion);
+	return envMinVersion;
 }
 
 void LoadedTLSConfig::print(FILE* fp) {
@@ -118,8 +130,47 @@ void LoadedTLSConfig::print(FILE* fp) {
 	X509_STORE_CTX_free(store_ctx);
 }
 
+// Apply the given minimum protocol version to an OpenSSL context through the
+// "MinProtocol" configuration command. Returns false if OpenSSL rejects it.
+static bool setTLSMinProtocolVersion(SSL_CTX* sslCtx, const std::string& version) {
+	std::unique_ptr<SSL_CONF_CTX, decltype(&SSL_CONF_CTX_free)> confCtx(SSL_CONF_CTX_new(), &SSL_CONF_CTX_free);
+	if (!confCtx)
+		return false;
+	SSL_CONF_CTX_set_flags(confCtx.get(), SSL_CONF_FLAG_FILE);
+	SSL_CONF_CTX_set_ssl_ctx(confCtx.get(), sslCtx);
+	return SSL_CONF_cmd(confCtx.get(), "MinProtocol", version.c_str()) > 0 && SSL_CONF_CTX_finish(confCtx.get()) > 0;
+}
+
 void ConfigureSSLContext(const LoadedTLSConfig& loaded, boost::asio::ssl::context& context) {
 	try {
+		SSL_CTX* sslCtx = context.native_handle();
+		// Boost.Asio's context::tls sets the minimum protocol version to TLS 1.0
+		// after SSL_CTX_new has applied the OpenSSL system defaults. Reapply the
+		// system_default section so settings such as MinProtocol, MaxProtocol and
+		// CipherString from openssl.cnf are honored for FDB connections.
+		if (SSL_CTX_config(sslCtx, "system_default") != 1) {
+			// A missing system_default section is not an error. Keep Boost's TLS 1.0
+			// floor and clear the error queue entry produced by SSL_CTX_config.
+			ERR_clear_error();
+		}
+		const int systemMin = SSL_CTX_get_min_proto_version(sslCtx);
+
+		const std::string configuredMin = loaded.getMinVersion();
+		if (!configuredMin.empty() && !setTLSMinProtocolVersion(sslCtx, configuredMin)) {
+			TraceEvent(SevError, "TLSMinVersionConfigureError").detail("MinVersion", configuredMin);
+			ERR_clear_error();
+			throw tls_error();
+		}
+
+		// Stricter of: Boost's TLS 1.0 floor, system policy, explicit config.
+		auto minVersion = std::max(
+		    { static_cast<int>(TLS1_VERSION), systemMin, static_cast<int>(SSL_CTX_get_min_proto_version(sslCtx)) });
+		if (SSL_CTX_set_min_proto_version(sslCtx, minVersion) != 1) {
+			TraceEvent(SevError, "TLSMinVersionSetError").detail("MinVersion", minVersion);
+			ERR_clear_error();
+			throw tls_error();
+		}
+
 		context.set_options(boost::asio::ssl::context::default_workarounds);
 		auto verifyFailIfNoPeerCert = boost::asio::ssl::verify_fail_if_no_peer_cert;
 		// Servers get to accept connections without peer certs as "untrusted" clients
@@ -289,6 +340,7 @@ static std::array<TLSMaterialSource, 3> getTLSMaterialSources(const TLSConfig& c
 
 static void copyTLSSettings(const TLSConfig& config, LoadedTLSConfig& loaded) {
 	loaded.tlsPassword = config.tlsPassword;
+	loaded.tlsMinVersion = config.tlsMinVersion;
 	loaded.tlsVerifyPeers = config.tlsVerifyPeers;
 	loaded.endpointType = config.endpointType;
 	loaded.tlsDisablePlainTextConnection = config.tlsDisablePlainTextConnection;
@@ -1089,4 +1141,55 @@ void TLSConfig::setPassword(const std::string& password) {
 	} else {
 		tlsPassword = password;
 	}
+}
+
+// Verify that the configured TLS minimum protocol version is applied to the
+// OpenSSL context and never lowers the minimum enforced by the system policy.
+TEST_CASE("/flow/TLSConfig/MinVersion") {
+	auto getSystemProtoLimits = []() {
+		boost::asio::ssl::context context(boost::asio::ssl::context::tls);
+		if (SSL_CTX_config(context.native_handle(), "system_default") != 1) {
+			ERR_clear_error();
+		}
+		return std::pair{ static_cast<int>(SSL_CTX_get_min_proto_version(context.native_handle())),
+			              static_cast<int>(SSL_CTX_get_max_proto_version(context.native_handle())) };
+	};
+	const auto [systemMin, systemMax] = getSystemProtoLimits();
+
+	struct Version {
+		const char* name;
+		int value;
+	};
+	const Version versions[] = {
+		{ "TLSv1", TLS1_VERSION },
+		{ "TLSv1.1", TLS1_1_VERSION },
+		{ "TLSv1.2", TLS1_2_VERSION },
+#ifdef TLS1_3_VERSION
+		{ "TLSv1.3", TLS1_3_VERSION },
+#endif
+	};
+
+	for (const auto& version : versions) {
+		boost::asio::ssl::context context(boost::asio::ssl::context::tls);
+		ASSERT(setTLSMinProtocolVersion(context.native_handle(), version.name));
+		ASSERT_EQ(SSL_CTX_get_min_proto_version(context.native_handle()), version.value);
+
+		// A system policy that caps the maximum below the configured minimum would
+		// make ConfigureSSLContext fail by design; skip that combination here.
+		if (systemMax != 0 && version.value > systemMax) {
+			continue;
+		}
+
+		LoadedTLSConfig loaded;
+		loaded.tlsMinVersion = version.name;
+		boost::asio::ssl::context configured(boost::asio::ssl::context::tls);
+		ConfigureSSLContext(loaded, configured);
+		const int expected = std::max({ static_cast<int>(TLS1_VERSION), systemMin, version.value });
+		ASSERT_EQ(SSL_CTX_get_min_proto_version(configured.native_handle()), expected);
+	}
+
+	boost::asio::ssl::context invalid(boost::asio::ssl::context::tls);
+	ASSERT(!setTLSMinProtocolVersion(invalid.native_handle(), "TLSv1.4"));
+	ERR_clear_error();
+	return Void();
 }
