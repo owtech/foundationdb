@@ -732,7 +732,7 @@ static void printUsage(const char* name, bool devhelp) {
 	                 "  collector -- None or FluentD (FluentD requires collector_endpoint to be set)\n"
 	                 "  collector_endpoint -- IP:PORT of the fluentd server\n"
 	                 "  collector_protocol -- UDP or TCP (default is UDP)");
-	printf("%s", TLS_HELP);
+	printf("%s%s", TLS_HELP, TLS_MIN_VERSION_HELP);
 	printOptionUsage("-v, --version", "Print version information and exit.");
 	printOptionUsage("-h, -?, --help", "Display this help and exit.");
 	if (devhelp) {
@@ -1766,6 +1766,9 @@ private:
 				break;
 			case TLSConfig::OPT_TLS_DISABLE_PLAINTEXT_CONNECTION:
 				tlsConfig.setDisablePlainTextConnection(true);
+				break;
+			case TLSConfig::OPT_TLS_MIN_VERSION:
+				tlsConfig.setMinVersion(args.OptionArg());
 				break;
 			case OPT_KMS_CONN_DISCOVERY_URL_FILE: {
 				knobs.emplace_back("rest_kms_connector_discover_kms_url_file", args.OptionArg());
