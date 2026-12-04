@@ -1486,6 +1486,7 @@ void Net2::initTLS(ETLSInitState targetState) {
 			    .detail("CertificatePath", tlsConfig.getCertificatePathSync())
 			    .detail("KeyPath", tlsConfig.getKeyPathSync())
 			    .detail("HasPassword", !loaded.getPassword().empty())
+			    .detail("MinVersion", loaded.getMinVersion())
 			    .detail("VerifyPeers", boost::algorithm::join(loaded.getVerifyPeers(), "|"))
 			    .detail("DisablePlainTextConnection", tlsConfig.getDisablePlainTextConnection());
 			auto loadedTlsConfig = tlsConfig.loadSync();
