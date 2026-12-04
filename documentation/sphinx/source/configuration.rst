@@ -303,6 +303,7 @@ Contains default parameters for all fdbserver processes on this machine. These s
 * ``locality-data-hall``: Data hall identifier key. All processes physically located in a data hall should share the id. No default value. If you are depending on data hall based replication this must be set on all processes.
 * ``io-trust-seconds``: Time in seconds that a read or write operation is allowed to take before timing out with an error. If an operation times out, all future operations on that file will fail with an error as well. Only has an effect when using AsyncFileKAIO in Linux. If unset, defaults to 0 which means timeout is disabled.
 * ``parentpid``: Die if the process ID of its parent differs from the one given.  The argument should always be ``$PID``, which will be substituted with the process ID of fdbmonitor.  Using this parameter will cause all fdbserver processes started by fdbmonitor to die if fdbmonitor is killed.
+* ``tls-min-version``: Minimum TLS protocol version accepted by the process. Valid values are ``TLSv1``, ``TLSv1.1``, ``TLSv1.2`` and ``TLSv1.3``. If unset, the OpenSSL system configuration (``MinProtocol``) is used, with a fallback to TLS 1.0. The effective minimum is the higher of this setting and the OpenSSL system policy.
 
 .. note:: In addition to the options above, TLS settings as described for the :ref:`TLS plugin <configuring-tls>` can be specified in the [fdbserver] section.
 
