@@ -242,11 +242,31 @@ void resetFileFolder(const std::string& folderPath) {
 	return;
 }
 
+// Defense-in-depth guard for the bulk-load sink. Before we wipe and repopulate
+// the local staging folder, verify it is at or under the
+// (operator-supplied) local root. Parse-time validation in BulkLoadFileSet
+// already rejects ".."/absolute manifest fields; this is the last-resort check
+// right before eraseDirectoryRecursive() so that any traversal that slips
+// through cannot drive the wipe/writes to an arbitrary path (e.g. the FDB data
+// directory or TLS material). Throws rather than proceed.
+void assertLocalFolderContained(const BulkLoadFileSet& localFileSet, const UID& logId) {
+	// getFolder() is the root joined with the relative path, so a contained relative path keeps the folder at or
+	// under the root.
+	if (!relativePathIsContained(localFileSet.getRelativePath())) {
+		TraceEvent(SevError, "BulkLoadLocalFolderEscapesRoot", logId)
+		    .detail("RootPath", localFileSet.getRootPath())
+		    .detail("RelativePath", localFileSet.getRelativePath())
+		    .detail("FileSet", localFileSet.toString());
+		throw bulkload_fileset_invalid_filepath();
+	}
+}
+
 ACTOR Future<Void> bulkLoadTransportCP_impl(BulkLoadFileSet fromRemoteFileSet,
                                             BulkLoadFileSet toLocalFileSet,
                                             size_t fileBytesMax,
                                             UID logId) {
 	// Clear existing local folder
+	assertLocalFolderContained(toLocalFileSet, logId);
 	resetFileFolder(abspath(toLocalFileSet.getFolder()));
 	// Copy data file
 	wait(copyBulkFile(
@@ -266,6 +286,7 @@ ACTOR Future<Void> bulkLoadTransportBlobstore_impl(BulkLoadFileSet fromRemoteFil
                                                    size_t fileBytesMax,
                                                    UID logId) {
 	// Clear existing local folder
+	assertLocalFolderContained(toLocalFileSet, logId);
 	resetFileFolder(abspath(toLocalFileSet.getFolder()));
 	// TODO(BulkLoad): Make use of fileBytesMax
 	// TODO: File-at-a-time costs because we make connection for each.

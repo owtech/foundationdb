@@ -58,6 +58,8 @@ void forceLinkActorFuzzUnitTests();
 void forceLinkGrpcTests();
 void forceLinkGrpcTests2();
 void forceLinkSimpleCounterTests();
+void forceLinkCountedSectionTests();
+void forceLinkTLSHandshakeWorkerTests();
 
 struct UnitTestWorkload : TestWorkload {
 	static constexpr auto NAME = "UnitTests";
@@ -134,6 +136,8 @@ struct UnitTestWorkload : TestWorkload {
 		forceLinkRESTSimKmsVaultTest();
 		forceLinkActorFuzzUnitTests();
 		forceLinkSimpleCounterTests();
+		forceLinkCountedSectionTests();
+		forceLinkTLSHandshakeWorkerTests();
 
 #ifdef FLOW_GRPC_ENABLED
 		forceLinkGrpcTests();

@@ -207,6 +207,18 @@ public:
 			// If bytes sample file exists, the data file must exist.
 			return false;
 		}
+		// Reject manifest-supplied path fields that could escape the local
+		// staging root via absolute paths or ".." traversal. These fields are
+		// read verbatim from an operator-supplied object store; getFolder()
+		// joins relativePath onto rootPath, and the file-name fields are
+		// appended to that folder, so any of them can drive a path traversal
+		// at the sink (e.g. "[RelativePath]: ../../../../var/lib/foundationdb"
+		// would drive eraseDirectoryRecursive()/file writes outside the root).
+		// Empty fields are allowed (callers treat them as absent).
+		if (!relativePathIsContained(relativePath) || !relativePathIsContained(manifestFileName) ||
+		    !relativePathIsContained(dataFileName) || !relativePathIsContained(byteSampleFileName)) {
+			return false;
+		}
 		return true;
 	}
 
@@ -1046,7 +1058,9 @@ public:
 
 	std::string getManifestRelativePath() const { return manifestRelativePath; }
 
-	bool isValid() const { return beginKey < endKey && version != invalidVersion; }
+	bool isValid() const {
+		return beginKey < endKey && version != invalidVersion && relativePathIsContained(manifestRelativePath);
+	}
 
 	bool hasEmptyData() const { return bytes == 0; }
 

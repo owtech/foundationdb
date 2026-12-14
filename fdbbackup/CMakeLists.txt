@@ -20,22 +20,9 @@ target_include_directories(fdbdecode PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/includ
 target_link_libraries(fdbdecode PRIVATE fdbclient)
 
 if(NOT OPEN_FOR_IDE)
-  if(GENERATE_DEBUG_PACKAGES)
-    fdb_install(TARGETS fdbbackup DESTINATION bin COMPONENT clients)
-    fdb_install(PROGRAMS $<TARGET_FILE:fdbbackup> DESTINATION bin COMPONENT clients RENAME backup_agent)
-    fdb_install(PROGRAMS $<TARGET_FILE:fdbbackup> DESTINATION bin COMPONENT clients RENAME fdbrestore)
-    fdb_install(PROGRAMS $<TARGET_FILE:fdbbackup> DESTINATION bin COMPONENT clients RENAME dr_agent)
-    fdb_install(PROGRAMS $<TARGET_FILE:fdbbackup> DESTINATION bin COMPONENT clients RENAME fdbdr)
-    fdb_install(TARGETS fdbconvert DESTINATION bin COMPONENT clients)
-  else()
-    add_custom_target(prepare_fdbbackup_install ALL DEPENDS strip_only_fdbbackup strip_only_fdbconvert)
-    fdb_install(PROGRAMS ${CMAKE_BINARY_DIR}/packages/bin/fdbbackup DESTINATION bin COMPONENT clients)
-    fdb_install(PROGRAMS ${CMAKE_BINARY_DIR}/packages/bin/fdbbackup DESTINATION bin COMPONENT clients RENAME backup_agent)
-    fdb_install(PROGRAMS ${CMAKE_BINARY_DIR}/packages/bin/fdbbackup DESTINATION bin COMPONENT clients RENAME fdbrestore)
-    fdb_install(PROGRAMS ${CMAKE_BINARY_DIR}/packages/bin/fdbbackup DESTINATION bin COMPONENT clients RENAME dr_agent)
-    fdb_install(PROGRAMS ${CMAKE_BINARY_DIR}/packages/bin/fdbbackup DESTINATION bin COMPONENT clients RENAME fdbdr)
-    fdb_install(PROGRAMS ${CMAKE_BINARY_DIR}/packages/bin/fdbconvert DESTINATION bin COMPONENT clients)
-  endif()
+  add_custom_target(stripped_fdbbackup ALL DEPENDS strip_only_fdbbackup)
+  fdb_install(TARGETS fdbbackup DESTINATION bin COMPONENT clients)
+  fdb_install(TARGETS fdbconvert DESTINATION bin COMPONENT clients)
   symlink_files(
     LOCATION packages/bin
     SOURCE fdbbackup
@@ -44,14 +31,10 @@ if(NOT OPEN_FOR_IDE)
     LOCATION bin
     SOURCE fdbbackup
     TARGETS fdbdr dr_agent backup_agent fdbrestore fastrestore_tool)
-
-  # Test version of backup.actor.cpp without main() function
-  add_flow_target(EXECUTABLE NAME backup_tests SRCS backup.actor.cpp)
-  target_include_directories(backup_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_BINARY_DIR}/include")
-  target_link_libraries(backup_tests PRIVATE fdbclient)
-  target_compile_definitions(backup_tests PRIVATE EXCLUDE_MAIN_FUNCTION=1)
-  add_test(NAME BackupTests COMMAND backup_tests)
-
+  # Install the relative symlinks created above, so all names share one binary
+  foreach(alias IN ITEMS backup_agent fdbrestore dr_agent fdbdr fastrestore_tool)
+    fdb_install(PROGRAMS ${CMAKE_BINARY_DIR}/bin/${alias} DESTINATION bin COMPONENT clients)
+  endforeach()
 endif()
 
 if (GPERFTOOLS_FOUND)
@@ -61,6 +44,16 @@ endif()
 
 if (NOT WIN32 AND NOT OPEN_FOR_IDE)
   enable_testing()
+  # Test version of backup.actor.cpp without main() function
+  add_flow_target(EXECUTABLE NAME backup_tests SRCS backup.actor.cpp)
+  target_include_directories(backup_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_BINARY_DIR}/include")
+  target_link_libraries(backup_tests PRIVATE fdbclient)
+  target_compile_definitions(backup_tests PRIVATE EXCLUDE_MAIN_FUNCTION=1)
+  add_test(NAME BackupTests COMMAND backup_tests)
+
   add_test(NAME dir_backup_tests COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/dir_backup_test.sh ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR})
   add_test(NAME s3_backup_tests COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/s3_backup_test.sh ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR})
+  add_test(NAME s3_backup_status_bad_url_tests COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/s3_backup_status_bad_url_test.sh ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR})
+  set_tests_properties(s3_backup_status_bad_url_tests
+    PROPERTIES ENVIRONMENT "${SANITIZER_OPTIONS}")
 endif()

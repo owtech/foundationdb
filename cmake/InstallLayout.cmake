@@ -44,7 +44,11 @@ set(CPACK_PROJECT_CONFIG_FILE "${CMAKE_BINARY_DIR}/packaging/CPackConfig.cmake")
 # User config
 ################################################################################
 
+# For debug packages, do not strip before handing to RPM or DEB generator, which will split debuginfo.
 set(GENERATE_DEBUG_PACKAGES ON CACHE BOOL "Build debug rpm/deb packages")
+if(NOT GENERATE_DEBUG_PACKAGES)
+  set(CPACK_STRIP_FILES ON)
+endif()
 
 ################################################################################
 # Alternatives config
@@ -224,7 +228,7 @@ set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
   "/usr/lib/foundationdb"
   "/usr/lib/cmake"
   "/usr/lib/foundationdb-${FDB_VERSION}/etc/foundationdb"
-  )
+)
 set(CPACK_RPM_BUILD_SOURCE_DIRS_PREFIX "/usr/src")
 set(CPACK_RPM_DEBUGINFO_PACKAGE ${GENERATE_DEBUG_PACKAGES})
 set(CPACK_RPM_COMPONENT_INSTALL ON)
