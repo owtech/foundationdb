@@ -149,7 +149,7 @@ message(STATUS "FDB version is ${FDB_VERSION}")
 message(STATUS "FDB_PATCH is ${FDB_PATCH}")
 
 set(FDB_CURRENT_VERSION ${PROJECT_VERSION})
-set(FDB_FUTURE_VERSION "8.1.0")
+set(FDB_FUTURE_VERSION "9.0.0")
 set(FDB_PREV_RELEASE_VERSION "7.4.5")
 set(FDB_PREV2_RELEASE_VERSION "7.3.59")
 
@@ -320,6 +320,21 @@ if(WITH_DOCUMENTATION)
   if(BUILD_JAVA_BINDING AND TARGET CopyJavadoc)
     add_dependencies(html CopyJavadoc)
   endif()
+endif()
+
+# Make sure binaries built on newer RHEL 9 minor releases still run on older ones, see ConfigureCompiler.cmake
+if(RHEL9_BASED)
+  set(glibc_check_binaries)
+  foreach(target fdbserver fdbcli fdbbackup fdbmonitor fdb_c fdb_c_shim fdb_java)
+    if(TARGET ${target})
+      get_target_property(target_type ${target} TYPE)
+      if(target_type MATCHES "^(EXECUTABLE|SHARED_LIBRARY|MODULE_LIBRARY)$")
+        list(APPEND glibc_check_binaries $<TARGET_FILE:${target}>)
+      endif()
+    endif()
+  endforeach()
+  add_test(NAME glibc_symbol_versions
+           COMMAND ${CMAKE_SOURCE_DIR}/contrib/check_glibc_symbol_versions.sh ${CMAKE_NM} ${glibc_check_binaries})
 endif()
 
 if(WIN32)

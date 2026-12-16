@@ -108,6 +108,8 @@ Command-line Option      Client Option        Environment Variable         Purpo
                                                                            to trust
 ======================== ==================== ============================ ==================================================
 
+The minimum accepted TLS protocol version can be configured for server processes with ``tls-min-version`` in the ``[fdbserver]`` section of ``foundationdb.conf`` or with the ``--tls-min-version`` command-line option. The ``FDB_TLS_MIN_VERSION`` environment variable is honored by all FDB processes and client libraries. Valid values are ``TLSv1``, ``TLSv1.1``, ``TLSv1.2`` and ``TLSv1.3``. If unset, the minimum is taken from the OpenSSL configuration (``MinProtocol``), with a fallback to TLS 1.0. The effective minimum is the higher of this setting and the OpenSSL system policy.
+
 The value for each setting can be specified in more than one way.  The actual valued used is determined in the following order:
 
 1. An explicitly specified value as a command-line option or client option, if one is given;
