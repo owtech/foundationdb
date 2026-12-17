@@ -104,7 +104,7 @@ RUN tar -xvf /mnt/distr/foundationdb-bins-${FDB_VERSION}.x86_64.tgz -C /usr/bin 
 WORKDIR /
 
 ## go-build
-FROM golang:1.25.12-bookworm AS go-build
+FROM golang:1.27.3-bookworm AS go-build
 
 COPY fdbkubernetesmonitor/ /fdbkubernetesmonitor
 WORKDIR /fdbkubernetesmonitor
