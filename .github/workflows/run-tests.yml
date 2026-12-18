@@ -15,10 +15,24 @@ on:
 jobs:
   tests:
     runs-on: ubuntu-latest
+    # The watchdog in test-joshua.bash fails a hung run much earlier. This is the
+    # last resort, so that a hung run can never consume the default 6 hour limit
+    # and be reported as "The operation was canceled.".
+    timeout-minutes: 180
     env:
       JOSHUA_DB_VER: "7.1.57"
-      N_OF_TESTS: 500  # to fit in 360 minutes job run limit
+      N_OF_TESTS: 500
       JOSHUA_AGENT_TAG: "rockylinux9.6-20260309"
+      # The joshua client is cloned from fdb-joshua main on every run, while the
+      # agent image is fixed. Pin the client to a revision that is known to work
+      # with the image and update both together.
+      JOSHUA_COMMIT: "9930295d0524597bb40d4fade4a22fed4351707d"
+      AGENT_COUNT: 4
+      # test-joshua.bash fails the run and prints the agent logs when it sees no
+      # new test result for NO_PROGRESS_TIMEOUT seconds or when the ensemble runs
+      # longer than ENSEMBLE_TIMEOUT seconds.
+      NO_PROGRESS_TIMEOUT: 2700
+      ENSEMBLE_TIMEOUT: 7200
       # parameter that controls the maximum lifetime of the Joshua agent (in seconds).
       AGENT_TIMEOUT: 18000
 
@@ -75,21 +89,40 @@ jobs:
         shell: bash
         run: |
           git clone https://github.com/FoundationDB/fdb-joshua.git
+          git -C fdb-joshua checkout "${{ env.JOSHUA_COMMIT }}"
+          git -C fdb-joshua --no-pager log --oneline -1
 
       - name: run joshua-agent
         shell: bash
         run: |
           podman pull ${{ env.JOSHUA_AGENT_URL }}/joshua-agent:${{ env.JOSHUA_AGENT_TAG }}
-          for i in 1 2 3 4; do
+          # --network=host is required: the joshua database (fdb.cluster) runs on
+          # the host and listens on the host own address only. With the default
+          # rootless networking of podman 5 (ubuntu-26.04, pasta) a container
+          # cannot connect to the host own address, the agent then retries the
+          # connection forever, never claims a test and the whole run hangs.
+          for i in $(seq 1 ${{ env.AGENT_COUNT }}); do
             podman run -d \
+              --name joshua-agent-$i \
+              --network=host \
               -v /etc/foundationdb:/etc/foundationdb \
               -e AGENT_TIMEOUT=${{ env.AGENT_TIMEOUT }} \
               joshua-agent:${{ env.JOSHUA_AGENT_TAG }}
           done
+          podman ps
 
       - name: run tests
         shell: bash
         working-directory: ${{github.workspace}}/fdb-joshua
         run: |
-          podman ps
           ${{github.workspace}}/src/build-scripts/for-linux/test-joshua.bash ${{github.workspace}}/correctness-${{ inputs.full_ver }}.tar.gz ${{env.N_OF_TESTS}}
+
+      - name: Dump joshua-agent logs
+        if: failure() || cancelled()
+        shell: bash
+        run: |
+          podman ps -a || true
+          for c in $(podman ps -a --format '{{.Names}}'); do
+            echo "===== $c"
+            podman logs --tail 300 "$c" || true
+          done
